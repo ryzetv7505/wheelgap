@@ -434,12 +434,14 @@ def load_packages(*, read_cache: bool = True, write_cache: bool = True) -> froze
     raw = doc.get("packages") if isinstance(doc, dict) else doc
     if not isinstance(raw, list):
         return frozenset()
-    names = sorted({
-        (item["name"] if isinstance(item, dict) else item).strip().lower().replace("_", "-")
-        for item in raw
-        if (isinstance(item, str) and item.strip())
-        or (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip())
-    })
+    names = sorted(
+        {
+            (item["name"] if isinstance(item, dict) else item).strip().lower().replace("_", "-")
+            for item in raw
+            if (isinstance(item, str) and item.strip())
+            or (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip())
+        }
+    )
     if write_cache and names:
         cache.save_tracker_packages(PACKAGES_URL, names)
     return frozenset(names)

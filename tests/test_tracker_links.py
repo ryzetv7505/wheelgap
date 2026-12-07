@@ -42,9 +42,7 @@ def test_tracker_url_for_pypi_package_in_text_json_and_markdown(monkeypatch) -> 
     assert doc["packages"][0]["tracker_url"] == url
 
     args = argparse.Namespace(all=False, explain=False, suggest=False)
-    md_lines = cli.render_markdown(
-        [row], targets, ["requirements.txt"], [], [], args, None, tracker_urls=tracker_urls
-    )
+    md_lines = cli.render_markdown([row], targets, ["requirements.txt"], [], [], args, None, tracker_urls=tracker_urls)
     assert f"[numpy]({url})" in "\n".join(md_lines)
 
 

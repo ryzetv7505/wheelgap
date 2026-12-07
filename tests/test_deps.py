@@ -13,7 +13,7 @@ import pytest
 from packaging.requirements import Requirement
 
 import wheelgap
-from wheelgap import cache, deps, pypi
+from wheelgap import cache, deps, notes, pypi
 from wheelgap.cli import main
 from wheelgap.deps import DepsError, Resolver
 
@@ -112,6 +112,8 @@ def index(monkeypatch):
         return "Metadata-Version: 2.1\nName: " + name + "\n" + "".join(f"Requires-Dist: {d}\n" for d in requires)
 
     def fetch_json(url, timeout=20.0, attempts=4, max_bytes=None, deadline=None):
+        if url == notes.PACKAGES_URL:
+            return []
         calls.append(url)
         parts = url.removeprefix(pypi.index_url() + "/").removesuffix("/json").split("/")
         name = parts[0]

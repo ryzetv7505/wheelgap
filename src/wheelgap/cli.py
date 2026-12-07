@@ -3469,7 +3469,8 @@ def _main(argv: list[str], project: Path | None = None) -> int:
     if gaps and not notes_off:
         private_for_tracker = origin.private_names(sources, simple_index=index_url)
         eligible_rows = [
-            r for r in gaps
+            r
+            for r in gaps
             if gap_targets(r, targets)
             and (src := source_of.get(id(r.package))) is not None
             and tracker.may_send(r.package, src, private=private_for_tracker)
@@ -3477,9 +3478,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
         if eligible_rows:
             tracked_pkgs = tracker.load_packages(**cached)
             for r in eligible_rows:
-                url = tracker.tracker_url(
-                    r.package, source_of.get(id(r.package)), tracked_pkgs, private_for_tracker
-                )
+                url = tracker.tracker_url(r.package, source_of.get(id(r.package)), tracked_pkgs, private_for_tracker)
                 if url is not None:
                     tracker_urls[id(r.package)] = url
     if args.explain and notes_asked and notes_off and not quiet:

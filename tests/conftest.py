@@ -378,6 +378,8 @@ def tracker(monkeypatch) -> FakeTracker:
     fake, real = FakeTracker(), pypi.fetch_json
 
     def fetch_json(url, timeout=20.0, attempts=4, max_bytes=None, deadline=None):
+        if url == notes.PACKAGES_URL:
+            return []
         if url.startswith(notes.TRACKER + "/"):
             return fake.fetch_json(url, timeout, attempts)
         return real(url, timeout, attempts, max_bytes, deadline)
