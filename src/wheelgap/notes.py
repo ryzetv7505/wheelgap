@@ -434,7 +434,7 @@ def load_packages(*, read_cache: bool = True, write_cache: bool = True) -> froze
         return frozenset(cached)
     try:
         doc = pypi.fetch_tracker_packages()
-    except (*_CONNECTION, ValueError):  # HTTPError is a URLError; ValueError: not JSON, or over the cap
+    except Exception:  # the links are extra: no failure (cut-off gzip, the deadline, odd JSON) may stop the check
         return frozenset()
     packages = doc.get("packages") if isinstance(doc, dict) and doc.get("schema") == SCHEMA else None
     if not isinstance(packages, dict):

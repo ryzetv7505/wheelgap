@@ -309,9 +309,16 @@ TRACKER_PACKAGES_MAX_BYTES = 1024 * 1024
 
 
 def fetch_tracker_packages(timeout: float = 5.0) -> dict:
-    """The tracker's whole package list, in one request that names no package. Tried once (the links are extra), and
-    capped at TRACKER_PACKAGES_MAX_BYTES; the caller checks its shape."""
-    return fetch_json(TRACKER_PACKAGES_URL, timeout=timeout, attempts=1, max_bytes=TRACKER_PACKAGES_MAX_BYTES)
+    """The tracker's whole package list, in one request that names no package. Tried once (the links are extra),
+    capped at TRACKER_PACKAGES_MAX_BYTES, and cut off after `timeout` seconds in all (name resolution and a server that
+    trickles bytes included); the caller checks its shape."""
+    return fetch_json(
+        TRACKER_PACKAGES_URL,
+        timeout=timeout,
+        attempts=1,
+        max_bytes=TRACKER_PACKAGES_MAX_BYTES,
+        deadline=_clock() + timeout,
+    )
 
 
 def _plain(url: str) -> bool:

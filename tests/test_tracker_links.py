@@ -4,6 +4,7 @@ list has, never offline or from another index."""
 
 import json
 import urllib.error
+import zlib
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,12 @@ def test_names_are_normalized(monkeypatch):
         TimeoutError("timed out"),
         ValueError("not JSON"),
         pypi.ResponseTooLarge("over the cap"),
+        # A cut-off or corrupt gzip body fails inside the read, and deep JSON nesting while parsing: neither may stop
+        # the check, since the links are extra.
+        zlib.error("incomplete or truncated stream"),
+        EOFError("compressed file ended before the end-of-stream marker"),
+        RecursionError("maximum recursion depth exceeded"),
+        pypi.DeadlineExceeded("deadline"),
         {"schema": 1, "packages": ["pkg"]},  # a list: not the tracker's shape
         {"schema": 2, "packages": {"pkg": "1.0"}},  # a format this version doesn't read
         {"schema": 1},
@@ -79,6 +86,7 @@ def test_the_fetch_is_one_capped_request(tracker, monkeypatch):
 
     def fetch_json(url, timeout=20.0, attempts=4, max_bytes=None, deadline=None):
         seen.append((url, attempts, max_bytes))
+        assert deadline is not None  # name resolution and a slow server are bounded too
         return {"schema": 1, "packages": {}}
 
     monkeypatch.setattr(pypi, "fetch_json", fetch_json)
