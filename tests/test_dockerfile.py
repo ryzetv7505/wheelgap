@@ -7241,6 +7241,7 @@ def test_cli_dockerfile_inputs_uv_r_pytorch_index_refuses_what_the_file_says(tmp
         files=("requirements-torch.txt", "pyproject.toml"),
     )
     (tmp_path / "requirements-torch.txt").write_text(contents, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0"\n', encoding="utf-8")
     assert main(["--dockerfile", str(path), "--dockerfile-inputs", "--json"]) == 2
     out, err = capsys.readouterr()
     assert json.loads(out)["error"]["type"] == "DockerfileError"
