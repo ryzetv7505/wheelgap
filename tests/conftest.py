@@ -424,6 +424,8 @@ def fake_pypi(monkeypatch, tracker):
     calls = []
 
     def fetch_json(url, timeout=20.0, attempts=4, max_bytes=None, deadline=None):
+        if url == notes.PACKAGES_URL:
+            return []
         if url.startswith(notes.TRACKER + "/"):
             return tracker.fetch_json(url, timeout, attempts)
         calls.append(url)

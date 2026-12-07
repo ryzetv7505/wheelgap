@@ -38,6 +38,8 @@ from .sources import Package, Source
 from .targets import Target
 
 TRACKER = "https://wheelgap.github.io/tracker/data/packages"
+TRACKER_PAGE = "https://wheelgap.github.io/tracker/p"
+PACKAGES_URL = "https://wheelgap.github.io/tracker/data/packages.json"
 SCHEMA = 1  # of the tracker's package files: it goes up if a field changes meaning or goes away
 TIMEOUT = 10.0  # seconds, for each request (one attempt, no retries)
 DEADLINE = 15.0  # seconds, for all the lookups of a run
@@ -419,6 +421,42 @@ def may_send(pkg: Package, source: Source, private: Collection[str] = frozenset(
     if source.kind in ("uv", "pylock") or pkg.registry is None:
         return True
     return pkg.found_on_pypi and source.pypi_only and origin.index_env() is None
+
+
+def load_packages(*, read_cache: bool = True, write_cache: bool = True) -> frozenset[str]:
+    """Return canonicalized package names that have a page on the wheelgap tracker."""
+    if read_cache and (cached := cache.load_tracker_packages(PACKAGES_URL)) is not None:
+        return frozenset(cached)
+    try:
+        doc: object = pypi.fetch_json(PACKAGES_URL, timeout=2.0, attempts=1)
+    except Exception:
+        return frozenset()
+    raw = doc.get("packages") if isinstance(doc, dict) else doc
+    if not isinstance(raw, list):
+        return frozenset()
+    names = sorted({
+        (item["name"] if isinstance(item, dict) else item).strip().lower().replace("_", "-")
+        for item in raw
+        if (isinstance(item, str) and item.strip())
+        or (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip())
+    })
+    if write_cache and names:
+        cache.save_tracker_packages(PACKAGES_URL, names)
+    return frozenset(names)
+
+
+def tracker_url(
+    pkg: Package,
+    source: Source | None,
+    tracked: Collection[str],
+    private: Collection[str] = frozenset(),
+) -> str | None:
+    """Return the tracker page URL for `pkg` when it is positively PyPI's and listed in `tracked`."""
+    if source is None or not origin.known_pypi(pkg, source, private=private):
+        return None
+    if pkg.key not in tracked:
+        return None
+    return f"{TRACKER_PAGE}/{pkg.key}/"
 
 
 _CONNECTION = (urllib.error.URLError, OSError, http.client.HTTPException)  # HTTPError is handled before these

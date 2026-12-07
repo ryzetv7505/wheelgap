@@ -846,14 +846,23 @@ def gap_name(row: Row) -> str:
 
 
 def render_table(
-    rows: list[Row], targets: list[Target], style: Style, advisory: frozenset[Target] = frozenset()
+    rows: list[Row],
+    targets: list[Target],
+    style: Style,
+    advisory: frozenset[Target] = frozenset(),
+    tracker_urls: dict[int, str] | None = None,
 ) -> list[str]:
     multi_py = len({t.python for t in targets}) > 1
+    show_tracker = bool(tracker_urls and any(id(r.package) in tracker_urls for r in rows))
     headers = ["package", "version"] + [heading(t, multi_py, advisory) for t in targets]
+    if show_tracker:
+        headers.append("tracker")
     body = []
     for r in rows:
         cells = [gap_name(r), r.package.version or "?"]
         cells += [cell(r, t)[0] for t in targets]
+        if show_tracker:
+            cells.append((tracker_urls or {}).get(id(r.package), ""))
         body.append(cells)
     widths = [max(len(h), *(len(c[i]) for c in body)) for i, h in enumerate(headers)]
 
@@ -869,6 +878,8 @@ def render_table(
     out = [style.bold(line(headers))]
     for r, cells in zip(rows, body, strict=True):
         colors = ["", "dim"] + [cell(r, t)[1] for t in targets]
+        if show_tracker:
+            colors.append("dim")
         out.append(line(cells, colors))
     return out
 
@@ -957,6 +968,7 @@ def render_explain(
     published_wheels: list[gapwheels.Fill] | None = None,
     pi_wheels: dict[int, piwheels.Hint] | None = None,
     upgrades: dict[tuple[int, Target], str] | None = None,
+    tracker_urls: dict[int, str] | None = None,
 ) -> list[str]:
     """`conda_forge`: --conda-forge hints, `piwheels`: --piwheels hints, `build_info`: --build-info answers and
     `suggestions`: --suggest's, by id() of the row's package. `notes` and `builds` (the tracker's build lab results):
@@ -983,6 +995,7 @@ def render_explain(
             and not any(b.outcome != "built" or (b.extensions or 0) > 0 for _, b in lab)
         )
         ask = (issues_urls or {}).get(id(r.package))  # once per release, under its first gap
+        trk = (tracker_urls or {}).get(id(r.package))  # once per package, under its first gap
         gap_wheel = filled.get(id(r))  # once per release, under its first filled target
         unsure = [t for t in targets if t in r.unknown_reasons and t not in r.ignored]
         if unsure:  # a Poetry 1.x lock without its project's dependencies (#815): one reason for every such target
@@ -1019,6 +1032,9 @@ def render_explain(
             if ask:
                 out.append(f"  ask for a wheel: {ask}")
                 ask = None
+            if trk:
+                out.append(f"  tracker: {trk}")
+                trk = None
             if (upgrade := (upgrades or {}).get((id(r), t))) is not None:
                 out.append(
                     f"  upgrade: {r.package.name} {upgrade} has the wheel (an official release; see the --fix section)"
@@ -1155,6 +1171,7 @@ def report_json(
     image_unread: bool = False,
     from_log_notes: list[dict[str, str]] | None = None,
     lockdown_plan: dict[str, object] | None = None,
+    tracker_urls: dict[int, str] | None = None,
 ) -> str:
     multi_py = len({t.python for t in targets}) > 1
     gaps = [r for r in rows if not r.ok]
@@ -1167,6 +1184,8 @@ def report_json(
             "error": r.package.error,
             "results": {t.label(multi_py): r.results[t].value for t in targets},
         }
+        if (trk := (tracker_urls or {}).get(id(r.package))) is not None:
+            out["tracker_url"] = trk
         if fix_cells is not None:  # --fix: by gap target, its way out (an upgrade, a gap wheel or none)
             out["fix"] = {c.target.label(multi_py): fix.to_json(c) for c in fix_cells if c.row is r}
         if pyodide_lock and Status.BUNDLED in r.results.values():
@@ -1654,6 +1673,7 @@ def render_markdown(
     pi_wheels: dict[int, piwheels.Hint] | None = None,
     fix_hint: str | None = None,
     not_covered: list[str] | None = None,
+    tracker_urls: dict[int, str] | None = None,
 ) -> list[str]:
     """The same report as the text output, as GitHub-flavoured Markdown (for a job summary or a PR comment).
     `not_covered` says what a --dockerfile-inputs answer doesn't cover (dockerfile_qualifiers): the headline then
@@ -1695,8 +1715,11 @@ def render_markdown(
         out.append("| " + " | ".join(_md(h) for h in headers) + " |")
         out.append("| " + " | ".join("---" for _ in headers) + " |")
         for r in shown:
-            cells = [gap_name(r), r.package.version or "?"] + [cell(r, t)[0] for t in targets]
-            out.append("| " + " | ".join(_md(c) for c in cells) + " |")
+            pkg_cell = _md(gap_name(r))
+            if (trk := (tracker_urls or {}).get(id(r.package))) is not None:
+                pkg_cell = f"[{pkg_cell}]({trk})"
+            cells = [pkg_cell, _md(r.package.version or "?")] + [_md(cell(r, t)[0]) for t in targets]
+            out.append("| " + " | ".join(cells) + " |")
         out.append("")
         hidden = [] if args.all else [r for r in rows if r.ok]
         if hidden:
@@ -3442,6 +3465,23 @@ def _main(argv: list[str], project: Path | None = None) -> int:
     index_how = "--index-url" if args.index_url is not None else "index-url in [tool.wheelgap]"
     notes_off = offline_how if offline else (index_how if elsewhere == "--index-url" else elsewhere)
     source_of = {id(p): s for s in sources for original in s.packages for p in original.variants}
+    tracker_urls: dict[int, str] = {}
+    if gaps and not notes_off:
+        private_for_tracker = origin.private_names(sources, simple_index=index_url)
+        eligible_rows = [
+            r for r in gaps
+            if gap_targets(r, targets)
+            and (src := source_of.get(id(r.package))) is not None
+            and tracker.may_send(r.package, src, private=private_for_tracker)
+        ]
+        if eligible_rows:
+            tracked_pkgs = tracker.load_packages(**cached)
+            for r in eligible_rows:
+                url = tracker.tracker_url(
+                    r.package, source_of.get(id(r.package)), tracked_pkgs, private_for_tracker
+                )
+                if url is not None:
+                    tracker_urls[id(r.package)] = url
     if args.explain and notes_asked and notes_off and not quiet:
         print(
             f"wheelgap: note: the tracker's notes are off with {notes_off}, so no package names leave for "
@@ -3849,6 +3889,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
                 else lockdown.to_json(
                     lockdown_plan, len({t.python for t in targets}) > 1, fix_cells, args.lockdown_format
                 ),
+                tracker_urls=tracker_urls,
             )
         )
         return code
@@ -3878,6 +3919,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
                         pi_wheels=pi_wheels,
                         fix_hint=fix_hint,
                         not_covered=not_covered,
+                        tracker_urls=tracker_urls,
                     ),
                     *fix.markdown_lines(fix_cells or [], multi_py, unlooked, fix_issues),
                     *gapwheels.markdown_lines(
@@ -3937,7 +3979,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
 
     shown = rows if args.all else gaps
     if shown:
-        for ln in render_table(shown, targets, style, advisory):
+        for ln in render_table(shown, targets, style, advisory, tracker_urls=tracker_urls):
             print(ln)
         print()
         hidden = [] if args.all else [r for r in rows if r.ok]
@@ -3961,6 +4003,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
                 upgrades={
                     (id(c.row), c.target): c.version for c in fix_cells or [] if c.kind == fix.UPGRADE and c.version
                 },
+                tracker_urls=tracker_urls,
             ):
                 print(ln)
 
