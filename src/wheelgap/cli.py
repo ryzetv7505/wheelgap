@@ -846,23 +846,14 @@ def gap_name(row: Row) -> str:
 
 
 def render_table(
-    rows: list[Row],
-    targets: list[Target],
-    style: Style,
-    advisory: frozenset[Target] = frozenset(),
-    tracker_urls: dict[int, str] | None = None,
+    rows: list[Row], targets: list[Target], style: Style, advisory: frozenset[Target] = frozenset()
 ) -> list[str]:
     multi_py = len({t.python for t in targets}) > 1
-    show_tracker = bool(tracker_urls and any(id(r.package) in tracker_urls for r in rows))
     headers = ["package", "version"] + [heading(t, multi_py, advisory) for t in targets]
-    if show_tracker:
-        headers.append("tracker")
     body = []
     for r in rows:
         cells = [gap_name(r), r.package.version or "?"]
         cells += [cell(r, t)[0] for t in targets]
-        if show_tracker:
-            cells.append((tracker_urls or {}).get(id(r.package), ""))
         body.append(cells)
     widths = [max(len(h), *(len(c[i]) for c in body)) for i, h in enumerate(headers)]
 
@@ -878,8 +869,6 @@ def render_table(
     out = [style.bold(line(headers))]
     for r, cells in zip(rows, body, strict=True):
         colors = ["", "dim"] + [cell(r, t)[1] for t in targets]
-        if show_tracker:
-            colors.append("dim")
         out.append(line(cells, colors))
     return out
 
@@ -3481,22 +3470,23 @@ def _main(argv: list[str], project: Path | None = None) -> int:
     index_how = "--index-url" if args.index_url is not None else "index-url in [tool.wheelgap]"
     notes_off = offline_how if offline else (index_how if elsewhere == "--index-url" else elsewhere)
     source_of = {id(p): s for s in sources for original in s.packages for p in original.variants}
+    # Each gap package's tracker page, for --explain's reasons, --json (tracker_url) and --markdown (#982). Only for
+    # names known to be PyPI's (tracker.may_send, as for --notes) that the tracker's package list has a page for, and
+    # never offline or from another index. Reading the list sends no package names.
     tracker_urls: dict[int, str] = {}
-    if gaps and not notes_off:
-        private_for_tracker = origin.private_names(sources, simple_index=index_url)
-        eligible_rows = [
+    if gaps and not notes_off and (args.explain or args.json or args.markdown):
+        private = origin.private_names(sources, simple_index=index_url)
+        linkable = [
             r
             for r in gaps
             if gap_targets(r, targets)
             and (src := source_of.get(id(r.package))) is not None
-            and tracker.may_send(r.package, src, private=private_for_tracker)
+            and tracker.may_send(r.package, src, private=private)
         ]
-        if eligible_rows:
-            tracked_pkgs = tracker.load_packages(**cached)
-            for r in eligible_rows:
-                url = tracker.tracker_url(r.package, source_of.get(id(r.package)), tracked_pkgs, private_for_tracker)
-                if url is not None:
-                    tracker_urls[id(r.package)] = url
+        tracked = tracker.load_packages(**cached) if linkable else frozenset()
+        for r in linkable:
+            if (url := tracker.tracker_url(r.package, source_of.get(id(r.package)), tracked, private)) is not None:
+                tracker_urls[id(r.package)] = url
     if args.explain and notes_asked and notes_off and not quiet:
         print(
             f"wheelgap: note: the tracker's notes are off with {notes_off}, so no package names leave for "
@@ -3994,7 +3984,7 @@ def _main(argv: list[str], project: Path | None = None) -> int:
 
     shown = rows if args.all else gaps
     if shown:
-        for ln in render_table(shown, targets, style, advisory, tracker_urls=tracker_urls):
+        for ln in render_table(shown, targets, style, advisory):
             print(ln)
         print()
         hidden = [] if args.all else [r for r in rows if r.ok]

@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from . import cache, origin, pypi
@@ -38,8 +39,7 @@ from .sources import Package, Source
 from .targets import Target
 
 TRACKER = "https://wheelgap.github.io/tracker/data/packages"
-TRACKER_PAGE = "https://wheelgap.github.io/tracker/p"
-PACKAGES_URL = "https://wheelgap.github.io/tracker/data/packages.json"
+TRACKER_PAGE = "https://wheelgap.github.io/tracker/p"  # a package's page: <TRACKER_PAGE>/<canonical name>/
 SCHEMA = 1  # of the tracker's package files: it goes up if a field changes meaning or goes away
 TIMEOUT = 10.0  # seconds, for each request (one attempt, no retries)
 DEADLINE = 15.0  # seconds, for all the lookups of a run
@@ -423,27 +423,25 @@ def may_send(pkg: Package, source: Source, private: Collection[str] = frozenset(
     return pkg.found_on_pypi and source.pypi_only and origin.index_env() is None
 
 
+_CONNECTION = (urllib.error.URLError, OSError, http.client.HTTPException)  # HTTPError is handled before these
+
+
 def load_packages(*, read_cache: bool = True, write_cache: bool = True) -> frozenset[str]:
-    """Return canonicalized package names that have a page on the wheelgap tracker."""
-    if read_cache and (cached := cache.load_tracker_packages(PACKAGES_URL)) is not None:
+    """The canonical names the tracker has a page for, from its data/packages.json (`{"schema": 1, "packages":
+    {name: version}, ...}`, pypi.fetch_tracker_packages), cached for 24 hours. Empty when the list can't be read
+    (unreachable, not JSON, over the cap, another shape), so the report shows no link rather than a 404."""
+    if read_cache and (cached := cache.load_tracker_packages(pypi.TRACKER_PACKAGES_URL)) is not None:
         return frozenset(cached)
     try:
-        doc: object = pypi.fetch_json(PACKAGES_URL, timeout=2.0, attempts=1)
-    except Exception:
+        doc = pypi.fetch_tracker_packages()
+    except (*_CONNECTION, ValueError):  # HTTPError is a URLError; ValueError: not JSON, or over the cap
         return frozenset()
-    raw = doc.get("packages") if isinstance(doc, dict) else doc
-    if not isinstance(raw, list):
+    packages = doc.get("packages") if isinstance(doc, dict) and doc.get("schema") == SCHEMA else None
+    if not isinstance(packages, dict):
         return frozenset()
-    names = sorted(
-        {
-            (item["name"] if isinstance(item, dict) else item).strip().lower().replace("_", "-")
-            for item in raw
-            if (isinstance(item, str) and item.strip())
-            or (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip())
-        }
-    )
+    names: list[str] = sorted({canonicalize_name(name) for name in packages if isinstance(name, str) and name.strip()})
     if write_cache and names:
-        cache.save_tracker_packages(PACKAGES_URL, names)
+        cache.save_tracker_packages(pypi.TRACKER_PACKAGES_URL, names)
     return frozenset(names)
 
 
@@ -453,15 +451,13 @@ def tracker_url(
     tracked: Collection[str],
     private: Collection[str] = frozenset(),
 ) -> str | None:
-    """Return the tracker page URL for `pkg` when it is positively PyPI's and listed in `tracked`."""
+    """The tracker page of `pkg` when it is positively PyPI's (origin.known_pypi, so no private name is ever shown in a
+    public URL) and `tracked` (load_packages) lists it, else None."""
     if source is None or not origin.known_pypi(pkg, source, private=private):
         return None
     if pkg.key not in tracked:
         return None
     return f"{TRACKER_PAGE}/{pkg.key}/"
-
-
-_CONNECTION = (urllib.error.URLError, OSError, http.client.HTTPException)  # HTTPError is handled before these
 
 
 TIMED_OUT, UNREACHABLE = "timed out", "unreachable"
