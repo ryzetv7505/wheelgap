@@ -18,12 +18,16 @@ finds nothing (**missing**). The extension starts its MCP server with
 
 ## How to use it
 
-- For a project folder, call `check_project` first and read `targets_from`. A null `ok` is no verdict:
-  ask the user for the deployment Python and platforms, then call `check_lockfile` with `python` and `targets`.
+- If the server exposes `check_project`, call it first for a project folder and read `targets_from`. A null `ok`
+  is no verdict: ask the user for the deployment Python and platforms, then call `check_lockfile` with `python`
+  and `targets`. If `check_project` isn't listed, uvx is reusing an older copy of wheelgap: tell the user to run
+  `uvx --refresh --from wheelgap wheelgap-mcp --version` once, and use `check_lockfile` meanwhile.
 - For a Dockerfile, call `check_dockerfile`; for a failed install log, `explain_install_failure` with the
   `python` and `targets` of the machine it ran on; for one package, `check_package`.
 - Pass paths as absolute paths, since the server's working directory may not be the project.
-- With gaps, call again with `fix: true`. Lead with the official upgrade it names. Entries in `gap_wheels` are
+- With gaps, read each gap's `fix`: `check_project` returns it already, and `check_lockfile` and
+  `check_dockerfile` return it when called again with `fix: true` (the other tools don't take `fix`).
+  Lead with the official upgrade it names. Entries in `gap_wheels` are
   unofficial builds from PyPI sdists: say so and ask before adding that index to project files.
 - `unknown` means a lookup failed, never that the package is fine, and `skipped` packages weren't checked.
 
