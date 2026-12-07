@@ -7204,6 +7204,51 @@ def test_cli_dockerfile_inputs_uv_r_pytorch_index_refuses_bad_forms(tmp_path, ca
     assert fake_pypi == []
 
 
+def test_cli_dockerfile_inputs_uv_r_pytorch_index_marks_an_included_file(tmp_path, capsys, fake_pypi):
+    # As with pip: a file the PyTorch line's file includes holds packages from that index too.
+    path = _context(
+        tmp_path,
+        "FROM python:3.12\nWORKDIR /app\nCOPY requirements-torch.txt inc.txt .\n"
+        "RUN uv pip install --system -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu\n"
+        "RUN uv pip install --system -r inc.txt\n",
+        files=("requirements-torch.txt", "inc.txt"),
+    )
+    (tmp_path / "requirements-torch.txt").write_text("-r inc.txt\ntorch==2.9.1\n", encoding="utf-8")
+    (tmp_path / "inc.txt").write_text("torchvision==0.24.1\n", encoding="utf-8")
+    assert main(["--dockerfile", str(path), "--dockerfile-inputs", "--json", "--no-cache"]) == 1
+    rows = json.loads(capsys.readouterr().out)["packages"]
+    assert sorted(row["name"] for row in rows) == ["torch", "torchvision", "torchvision"]
+    for row in rows:
+        assert set(row["results"].values()) == {"unknown"}
+        assert f"{path}:4:" in row["error"]
+    assert fake_pypi == []
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        # An index of its own in the file: uv would use it too, so the line isn't read.
+        "--extra-index-url https://user:filesecret@mirror.example.test/simple\ntorch==2.9.1\n",
+        # An include uv reads as a project, not a requirements file.
+        "-r pyproject.toml\ntorch==2.9.1\n",
+    ],
+)
+def test_cli_dockerfile_inputs_uv_r_pytorch_index_refuses_what_the_file_says(tmp_path, capsys, fake_pypi, contents):
+    path = _context(
+        tmp_path,
+        "FROM python:3.12\nWORKDIR /app\nCOPY requirements-torch.txt pyproject.toml .\n"
+        "RUN uv pip install --system -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu\n",
+        files=("requirements-torch.txt", "pyproject.toml"),
+    )
+    (tmp_path / "requirements-torch.txt").write_text(contents, encoding="utf-8")
+    assert main(["--dockerfile", str(path), "--dockerfile-inputs", "--json"]) == 2
+    out, err = capsys.readouterr()
+    assert json.loads(out)["error"]["type"] == "DockerfileError"
+    assert f"{path}:4" in err
+    assert "filesecret" not in out + err
+    assert fake_pypi == []
+
+
 def test_cli_dockerfile_inputs_uv_r_pytorch_index_refuses_a_missing_file(tmp_path, capsys, fake_pypi):
     path = _context(
         tmp_path,

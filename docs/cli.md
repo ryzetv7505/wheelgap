@@ -188,8 +188,9 @@ warns, `--json` sets
 set. Index URLs are not printed. Other index choices, mirrors, URLs with credentials, ports, queries or fragments,
 compound commands, a `-c FILE`, a quoted or variable `FILE`, a `pylock.toml` and other pip options such as `--no-deps`
 are still refused, as is a `uv pip install` line with
-a `-r` FILE uv reads another way (`pyproject.toml`, `pylock.toml`, a script), `-c`, `-U`, `--reinstall` or `--reinstall-package` (which would also replace what earlier lines installed) or
-without `--system`.
+a `-r` FILE uv reads another way (`pyproject.toml`, `pylock.toml`, a script), `-c`, `-U`, `--reinstall` or `--reinstall-package` (which would also replace what earlier lines installed),
+a `--requirements=FILE` or `-rFILE` spelling, option lines in `FILE` or the files it includes (such as an
+`--extra-index-url` of its own), or without `--system`.
 
 **`uv pip install` flags.** `--system` (or an earlier `ENV UV_SYSTEM_PYTHON=1` or
 `=true`) is required: without it uv installs into a virtual environment. Any other flag is an error, pip's own among
