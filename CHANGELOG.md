@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- wheelgap is now a Gemini CLI extension: `gemini extensions install https://github.com/wheelgap/wheelgap` adds the MCP server, started with `uvx --from wheelgap wheelgap-mcp`, and a short `GEMINI.md` on when to call it. `docs/mcp.md` has a Gemini CLI section
 - `--dockerfile-inputs`: a `RUN uv pip install --system -r FILE` line (or with `ENV UV_SYSTEM_PYTHON=1`) with one `--index-url` or `--extra-index-url` on `download.pytorch.org` now reports every package in the file, and in the files it includes, as `unknown` instead of refusing the Dockerfile, as the `pip install -r FILE` form already did. `FILE` must be a plain `*.txt` or `*.in` name; `-c` and a `pyproject.toml`, `pylock.toml` or script on that line are still refused (part of #690, #978)
 - The Claude Code plugin now has a non-blocking `PostToolUse` hook that compares changed tracked lockfiles and pinned requirements with HEAD, reports new or worsened wheel gaps for the project's targets and offers official upgrade advice when available. Both hooks share configuration and private-index safeguards and a 20-second check budget; set `WHEELGAP_POST_TOOL_USE=0` to disable the new hook. (#973, thanks [@AdityaSreevatsaK](https://github.com/AdityaSreevatsaK))
 - `wheelgap lockdown --write` can apply a complete uv plan to the project's `uv.toml` or `[tool.uv]` settings without reformatting unrelated TOML. It refuses unsafe or incomplete writes and leaves the file unchanged. (#976, thanks [@kunalkshah1](https://github.com/kunalkshah1))

@@ -496,6 +496,31 @@ It should return supported platform names and version defaults without a
 package lookup. If Goose can't find `uvx`, use the absolute path to the
 executable in `cmd`. Docs: [Goose extensions](https://goose-docs.ai/docs/getting-started/using-extensions/).
 
+## Gemini CLI
+
+Install wheelgap as a Gemini CLI extension:
+
+```bash
+gemini extensions install https://github.com/wheelgap/wheelgap
+```
+
+That adds the MCP server (started with `uvx --from wheelgap wheelgap-mcp`) and a short context file telling
+Gemini when to call it. Restart Gemini CLI and run `/mcp` to see the wheelgap tools listed. To add only the
+server instead, put it under `mcpServers` in `~/.gemini/settings.json` (or a project's `.gemini/settings.json`):
+
+```json
+{
+  "mcpServers": {
+    "wheelgap": {
+      "command": "uvx",
+      "args": ["--from", "wheelgap", "wheelgap-mcp"]
+    }
+  }
+}
+```
+
+Docs: [Gemini CLI extensions](https://geminicli.com/docs/extensions/).
+
 ## Try it
 
 Open a project that has a `uv.lock` and ask:
